@@ -68,13 +68,73 @@ def navigate_to(page: str) -> None:
         st.session_state["current_page"] = page
 
 
+def load_sample_text(and_navigate: bool = False) -> None:
+    """Load the bundled educational sample response into session state."""
+    if SAMPLE_PATH.exists():
+        sample_text = SAMPLE_PATH.read_text(encoding="utf-8")
+        st.session_state["response_draft"] = sample_text
+        st.session_state["original_response"] = sample_text
+    if and_navigate:
+        navigate_to("Response Analysis")
+
+
+def clear_input_state() -> None:
+    """Clear the text input and extracted claims."""
+    st.session_state["response_draft"] = ""
+    st.session_state["original_response"] = ""
+    st.session_state["claims"] = []
+
+
 def reset_evaluation() -> None:
     """Clear all current session inputs and claim evaluations."""
-    st.session_state["original_response"] = ""
-    st.session_state["response_draft"] = ""
-    st.session_state["claims"] = []
+    clear_input_state()
     st.session_state["confirm_restart"] = False
     st.session_state["current_page"] = "Response Analysis"
+
+
+def _find_claim(claim_id: str) -> dict[str, Any] | None:
+    """Return the mutable claim dictionary matching claim_id, if present."""
+    for claim in st.session_state.get("claims", []):
+        if claim.get("id") == claim_id:
+            return claim
+    return None
+
+
+def _on_status_change(claim_id: str) -> None:
+    claim = _find_claim(claim_id)
+    if claim is None:
+        return
+    new_status = st.session_state[f"status_radio_{claim_id}"]
+    claim["status"] = new_status
+    if new_status in (STATUS_VERIFIED, STATUS_MISLEADING):
+        claim["reviewed"] = True
+        st.session_state[f"reviewed_chk_{claim_id}"] = True
+
+
+def _on_reviewed_change(claim_id: str) -> None:
+    claim = _find_claim(claim_id)
+    if claim is not None:
+        claim["reviewed"] = bool(st.session_state[f"reviewed_chk_{claim_id}"])
+
+
+def _on_url_change(claim_id: str) -> None:
+    claim = _find_claim(claim_id)
+    if claim is not None:
+        claim["source_url"] = str(st.session_state[f"url_input_{claim_id}"]).strip()
+
+
+def _on_notes_change(claim_id: str) -> None:
+    claim = _find_claim(claim_id)
+    if claim is not None:
+        claim["notes"] = str(st.session_state[f"notes_input_{claim_id}"])
+
+
+def _on_checklist_change(claim_id: str, criterion_key: str) -> None:
+    claim = _find_claim(claim_id)
+    if claim is not None:
+        claim["checklist"][criterion_key] = bool(
+            st.session_state[f"chk_{claim_id}_{criterion_key}"]
+        )
 
 
 def inject_custom_css() -> None:
@@ -121,12 +181,6 @@ def inject_custom_css() -> None:
             color: #1f7a8c;
             margin-bottom: 0.25rem;
         }
-        .metric-box {
-            background-color: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            padding: 0.9rem 1rem;
-        }
         .disclaimer-box {
             background-color: #f1f5f9;
             border-left: 4px solid #1f7a8c;
@@ -172,14 +226,14 @@ def render_sidebar() -> None:
         for idx, page_name in enumerate(PAGES, start=1):
             label = f"{idx}. {page_name}"
             button_type = "primary" if current == page_name else "secondary"
-            if st.button(
+            st.button(
                 label,
                 key=f"nav_{page_name}",
                 use_container_width=True,
                 type=button_type,
-            ):
-                navigate_to(page_name)
-                st.rerun()
+                on_click=navigate_to,
+                args=(page_name,),
+            )
 
         claims = st.session_state["claims"]
         if claims:
@@ -260,18 +314,21 @@ def render_home_page() -> None:
     st.write("")
     cta_col, sample_col, _ = st.columns([2, 2, 3])
     with cta_col:
-        if st.button("Start Verification →", type="primary", use_container_width=True):
-            navigate_to("Response Analysis")
-            st.rerun()
+        st.button(
+            "Start Verification →",
+            type="primary",
+            use_container_width=True,
+            on_click=navigate_to,
+            args=("Response Analysis",),
+        )
     with sample_col:
-        if SAMPLE_PATH.exists() and st.button(
-            "Load Sample & Start", use_container_width=True
-        ):
-            sample_text = SAMPLE_PATH.read_text(encoding="utf-8")
-            st.session_state["response_draft"] = sample_text
-            st.session_state["original_response"] = sample_text
-            navigate_to("Response Analysis")
-            st.rerun()
+        if SAMPLE_PATH.exists():
+            st.button(
+                "Load Sample & Start",
+                use_container_width=True,
+                on_click=load_sample_text,
+                kwargs={"and_navigate": True},
+            )
 
 
 def render_response_analysis_page() -> None:
@@ -282,17 +339,24 @@ def render_response_analysis_page() -> None:
         "and refine the list before beginning verification."
     )
 
+    # Restore draft if widget key was garbage-collected after switching pages
+    if "response_draft" not in st.session_state:
+        st.session_state["response_draft"] = st.session_state.get("original_response", "")
+
     action_col1, action_col2, _ = st.columns([1.6, 1.2, 4])
     with action_col1:
-        if SAMPLE_PATH.exists() and st.button("Load Sample Response", use_container_width=True):
-            st.session_state["response_draft"] = SAMPLE_PATH.read_text(encoding="utf-8")
-            st.rerun()
+        if SAMPLE_PATH.exists():
+            st.button(
+                "Load Sample Response",
+                use_container_width=True,
+                on_click=load_sample_text,
+            )
     with action_col2:
-        if st.button("Clear Input", use_container_width=True):
-            st.session_state["response_draft"] = ""
-            st.session_state["original_response"] = ""
-            st.session_state["claims"] = []
-            st.rerun()
+        st.button(
+            "Clear Input",
+            use_container_width=True,
+            on_click=clear_input_state,
+        )
 
     response_text = st.text_area(
         "AI-Generated Response",
@@ -418,9 +482,12 @@ def render_response_analysis_page() -> None:
                     st.warning("Please enter text for the new claim.")
 
         st.write("")
-        if st.button("Proceed to Claim Verification →", type="primary"):
-            navigate_to("Claim Verification")
-            st.rerun()
+        st.button(
+            "Proceed to Claim Verification →",
+            type="primary",
+            on_click=navigate_to,
+            args=("Claim Verification",),
+        )
 
 
 def render_claim_verification_page() -> None:
@@ -430,9 +497,11 @@ def render_claim_verification_page() -> None:
     claims: list[dict[str, Any]] = st.session_state["claims"]
     if not claims:
         st.info("No claims extracted yet. Start on the Response Analysis page.")
-        if st.button("Go to Response Analysis"):
-            navigate_to("Response Analysis")
-            st.rerun()
+        st.button(
+            "Go to Response Analysis",
+            on_click=navigate_to,
+            args=("Response Analysis",),
+        )
         return
 
     summary = compute_summary_metrics(claims)
@@ -487,40 +556,35 @@ def render_claim_verification_page() -> None:
             col_status, col_url = st.columns([1.1, 1.4])
             with col_status:
                 current_status = claim.get("status", STATUS_UNVERIFIED)
-                new_status = st.radio(
+                st.radio(
                     "Verification Status",
                     options=list(VALID_STATUSES),
                     index=list(VALID_STATUSES).index(current_status),
                     key=f"status_radio_{cid}",
+                    on_change=_on_status_change,
+                    args=(cid,),
                     help="Select your independent assessment after consulting credible sources.",
                 )
-                st.caption(STATUS_DESCRIPTIONS[new_status])
+                st.caption(STATUS_DESCRIPTIONS[current_status])
 
-                if new_status != current_status:
-                    claim["status"] = new_status
-                    if new_status in (STATUS_VERIFIED, STATUS_MISLEADING):
-                        claim["reviewed"] = True
-                    st.rerun()
-
-                reviewed_checked = st.checkbox(
+                st.checkbox(
                     "Mark claim review as complete",
                     value=bool(claim.get("reviewed", False)),
                     key=f"reviewed_chk_{cid}",
+                    on_change=_on_reviewed_change,
+                    args=(cid,),
                     help="Check this when you have finished investigating this claim (including if it remains Unverified).",
                 )
-                if reviewed_checked != bool(claim.get("reviewed", False)):
-                    claim["reviewed"] = reviewed_checked
-                    st.rerun()
 
             with col_url:
-                url_input = st.text_input(
+                st.text_input(
                     "Supporting Source URL",
                     value=claim.get("source_url", ""),
                     key=f"url_input_{cid}",
+                    on_change=_on_url_change,
+                    args=(cid,),
                     placeholder="https://...",
                 )
-                if url_input != claim.get("source_url", ""):
-                    claim["source_url"] = url_input.strip()
 
                 url_ok, url_err = validate_url(claim["source_url"])
                 if not url_ok:
@@ -528,15 +592,15 @@ def render_claim_verification_page() -> None:
                 elif claim["source_url"]:
                     st.caption(f"Source link: [{claim['source_url']}]({claim['source_url']})")
 
-                notes_input = st.text_area(
+                st.text_area(
                     "Verification Notes",
                     value=claim.get("notes", ""),
                     key=f"notes_input_{cid}",
+                    on_change=_on_notes_change,
+                    args=(cid,),
                     height=95,
                     placeholder="Summarize what the primary source says, discrepancies found, or context needed...",
                 )
-                if notes_input != claim.get("notes", ""):
-                    claim["notes"] = notes_input
 
             completed, total = checklist_completion(claim.get("checklist"))
             with st.expander(
@@ -547,25 +611,33 @@ def render_claim_verification_page() -> None:
                 checklist = claim["checklist"]
                 for criterion in CRITERIA:
                     ckey = criterion["key"]
-                    checked = st.checkbox(
+                    st.checkbox(
                         f"**{criterion['label']}** — {criterion['question']}",
                         value=bool(checklist.get(ckey, False)),
                         key=f"chk_{cid}_{ckey}",
+                        on_change=_on_checklist_change,
+                        args=(cid, ckey),
                         help=criterion["guidance"],
                     )
                     st.caption(criterion["guidance"])
-                    checklist[ckey] = checked
 
     st.write("")
     nav_col1, nav_col2, _ = st.columns([2, 2, 3])
     with nav_col1:
-        if st.button("← Back to Response Analysis", use_container_width=True):
-            navigate_to("Response Analysis")
-            st.rerun()
+        st.button(
+            "← Back to Response Analysis",
+            use_container_width=True,
+            on_click=navigate_to,
+            args=("Response Analysis",),
+        )
     with nav_col2:
-        if st.button("View Results Dashboard →", type="primary", use_container_width=True):
-            navigate_to("Results Dashboard")
-            st.rerun()
+        st.button(
+            "View Results Dashboard →",
+            type="primary",
+            use_container_width=True,
+            on_click=navigate_to,
+            args=("Results Dashboard",),
+        )
 
 
 def render_results_dashboard_page() -> None:
@@ -575,9 +647,11 @@ def render_results_dashboard_page() -> None:
     claims: list[dict[str, Any]] = st.session_state["claims"]
     if not claims:
         st.info("No claims available yet. Extract and verify claims first.")
-        if st.button("Go to Response Analysis"):
-            navigate_to("Response Analysis")
-            st.rerun()
+        st.button(
+            "Go to Response Analysis",
+            on_click=navigate_to,
+            args=("Response Analysis",),
+        )
         return
 
     st.markdown(
@@ -671,9 +745,11 @@ def render_results_dashboard_page() -> None:
             st.markdown(
                 f"- **{claim['id']}** ({claim['status']} — *{reason}*): {claim['text']}"
             )
-        if st.button("Return to Claim Verification"):
-            navigate_to("Claim Verification")
-            st.rerun()
+        st.button(
+            "Return to Claim Verification",
+            on_click=navigate_to,
+            args=("Claim Verification",),
+        )
 
     st.divider()
     st.subheader("Complete Evaluation Table")
@@ -716,9 +792,12 @@ def render_results_dashboard_page() -> None:
         else:
             c1, c2 = st.columns(2)
             with c1:
-                if st.button("Confirm Reset", type="primary", use_container_width=True):
-                    reset_evaluation()
-                    st.rerun()
+                st.button(
+                    "Confirm Reset",
+                    type="primary",
+                    use_container_width=True,
+                    on_click=reset_evaluation,
+                )
             with c2:
                 if st.button("Cancel", use_container_width=True):
                     st.session_state["confirm_restart"] = False
