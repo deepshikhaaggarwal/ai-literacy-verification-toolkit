@@ -1,0 +1,5 @@
+Artificial Intelligence is rapidly transforming higher education across the globe. According to a 2023 survey by EDUCAUSE, 75% of university students reported using generative AI tools such as ChatGPT for academic brainstorming and study support.
+
+Universities have responded in varied ways to this shift. For instance, Stanford University established its Human-Centered Artificial Intelligence Institute (HAI) in 2019 to advance AI research, education, and policy. Meanwhile, UNESCO published its first global guidance on Generative AI in education and research in September 2023, recommending an age limit of 13 for classroom AI tool usage.
+
+However, generative AI models still exhibit notable limitations. Studies indicate that large language models can fabricate academic citations at rates exceeding 40% when generating bibliographies from memory without web retrieval. In addition, the European Union's AI Act entered into force in 2024 as the world's first comprehensive legal framework on artificial intelligence, introducing transparency obligations for general-purpose AI systems.
